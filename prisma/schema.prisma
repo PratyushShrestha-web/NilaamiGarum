@@ -1,0 +1,129 @@
+// Prisma schema for Fauction — a fake-money auction MVP.
+// Run `npx prisma migrate deploy` to apply, `npx prisma studio` to browse.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum AuctionStatus {
+  LIVE
+  SOLD // ended with at least one bid
+  EXPIRED // ended with zero bids
+  REMOVED // taken down by an admin
+}
+
+enum NotificationType {
+  OUTBID
+  WON
+  AUCTION_ENDED
+  SOLD
+}
+
+enum Condition {
+  NEW
+  LIKE_NEW
+  GOOD
+  FAIR
+  FOR_PARTS
+}
+
+model User {
+  id        String   @id @default(cuid())
+  clerkId   String   @unique
+  username  String   @unique
+  email     String   @unique
+  avatarUrl String?
+  balance   Int      @default(10000) // fake dollars, stored as integer cents-free whole $
+  isAdmin   Boolean  @default(false)
+  isBanned  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  auctions      Auction[]      @relation("SellerAuctions")
+  bids          Bid[]
+  notifications Notification[]
+
+  @@index([username])
+}
+
+model Category {
+  id       String    @id @default(cuid())
+  name     String    @unique
+  slug     String    @unique
+  auctions Auction[]
+}
+
+model Auction {
+  id             String        @id @default(cuid())
+  title          String
+  description    String
+  condition      Condition
+  startingPrice  Int
+  currentBid     Int? // null until first bid; UI falls back to startingPrice
+  status         AuctionStatus @default(LIVE)
+  startsAt       DateTime      @default(now())
+  endsAt         DateTime
+  viewCount      Int           @default(0)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  seller   User   @relation("SellerAuctions", fields: [sellerId], references: [id])
+  sellerId String
+
+  category   Category @relation(fields: [categoryId], references: [id])
+  categoryId String
+
+  images Image[]
+  bids   Bid[]
+
+  winnerId String? // set when the auction closes with a highest bidder
+
+  @@index([status, endsAt])
+  @@index([sellerId])
+  @@index([categoryId])
+}
+
+model Image {
+  id        String  @id @default(cuid())
+  url       String
+  position  Int     @default(0)
+  auction   Auction @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  auctionId String
+
+  @@index([auctionId])
+}
+
+model Bid {
+  id        String   @id @default(cuid())
+  amount    Int
+  createdAt DateTime @default(now())
+
+  auction   Auction @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  auctionId String
+
+  bidder   User   @relation(fields: [bidderId], references: [id])
+  bidderId String
+
+  @@index([auctionId, amount])
+  @@index([bidderId])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  type      NotificationType
+  message   String
+  read      Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  auctionId String?
+
+  @@index([userId, read])
+}
